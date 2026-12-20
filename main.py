@@ -22,13 +22,40 @@ def candidate_dirs():
     yield Path(__file__).resolve().parent / "output"
 
 
+def validated_line():
+    """Return LINE after checking the gate: 1-120 characters, one line."""
+    if not 1 <= len(LINE) <= 120:
+        raise ValueError(f"line must be 1-120 chars, got {len(LINE)}")
+    if "\n" in LINE or "\r" in LINE:
+        raise ValueError("line must not contain a newline")
+    return LINE
+
+
+def try_write(directory, payload):
+    """Create directory if needed and write payload as raw UTF-8 bytes.
+
+    Writing bytes (rather than text mode) guarantees the same bytes on
+    every platform -- no newline translation, no locale encoding.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    if not directory.is_dir():
+        raise NotADirectoryError(f"output path is not a directory: {directory}")
+    (directory / "entry.txt").write_bytes(payload)
+
+
 def main():
-    payload = (LINE + "\n").encode("utf-8")
+    payload = (validated_line() + "\n").encode("utf-8")
     last_error = None
+    seen = set()
     for directory in candidate_dirs():
+        # Skip duplicates (e.g. MAKEFUN_OUTPUT_DIR already equals /output)
+        # so a failing directory is not retried pointlessly.
+        key = str(directory)
+        if key in seen:
+            continue
+        seen.add(key)
         try:
-            directory.mkdir(parents=True, exist_ok=True)
-            (directory / "entry.txt").write_bytes(payload)
+            try_write(directory, payload)
             return
         except OSError as error:
             last_error = error
